@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Photo Sheet Maker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<style>
+:root{color-scheme:light;--bg:#dfe9f3;--glass:#ffffff8c;--ink:#14233a;--line:#ffffffb0;--edge:#31507a33;--accent:#0a6cff;--a:#7cc4ff;--b:#c7a6ff;--c:#7ef0d0}
+[data-theme=dark]{color-scheme:dark;--bg:#0c1322;--glass:#1b274099;--ink:#e8eefb;--line:#ffffff24;--edge:#ffffff24;--accent:#5aa2ff;--a:#1d5d99;--b:#59389a;--c:#11705c}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;flex-direction:column;gap:10px;padding:10px;font:14px system-ui,sans-serif;color:var(--ink);background:radial-gradient(at 8% 12%,var(--a),transparent 45%),radial-gradient(at 92% 18%,var(--b),transparent 45%),radial-gradient(at 55% 100%,var(--c),transparent 50%),var(--bg);background-size:140% 140%;animation:flow 18s ease-in-out infinite alternate}
+@keyframes flow{to{background-position:100% 100%}}
+header,aside,#pages,#bar{background:var(--glass);border:1px solid var(--line);border-radius:18px;backdrop-filter:blur(22px) saturate(170%);-webkit-backdrop-filter:blur(22px) saturate(170%);box-shadow:inset 0 1px 1px var(--line),0 10px 30px #0b1f4422}
+header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px 14px}
+h1{font-size:17px;margin:0 auto 0 0}
+button,input,select{font:inherit;color:inherit;background:var(--glass);border:1px solid var(--edge);border-radius:10px;padding:5px 10px}
+select option{background:var(--bg)}
+button{cursor:pointer;transition:transform .15s,box-shadow .15s}
+button:hover{transform:translateY(-1px);box-shadow:0 4px 12px #0b1f4433}
+button:active{transform:scale(.95)}
+.main{background:var(--accent);color:#fff}
+main{flex:1;display:grid;grid-template-columns:250px 1fr 270px;gap:10px;min-height:0}
+aside{overflow:auto;padding:12px}
+#mid{display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0}
+#bar{padding:6px 10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#pages{flex:1;overflow:auto;padding:16px}
+#pages svg.pg{display:block;margin:0 auto 16px;background:#fff;box-shadow:0 8px 28px #0004;overflow:visible;position:relative;user-select:none}
+g[data-n]{cursor:grab;touch-action:none}
+g[data-n]:hover{filter:brightness(1.07)}
+#drop{border:2px dashed var(--accent);border-radius:14px;padding:18px;text-align:center;cursor:pointer}
+.it{display:flex;gap:8px;align-items:center;padding:7px;margin-top:8px;border:1px solid var(--edge);border-radius:14px;cursor:pointer;background:var(--glass)}
+.it.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.it img{width:36px;height:44px;object-fit:contain}
+.it span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.it button{border-radius:50%;width:28px;height:28px;padding:0}
+label{display:flex;justify-content:space-between;align-items:center;margin:6px 0;gap:8px}
+label input,label select{width:130px}
+#props button{margin:4px 2px 0 0}
+#warn{color:#d9480f}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#14233aee;color:#fff;padding:8px 16px;border-radius:20px;opacity:0;pointer-events:none;transition:opacity .25s}
+@media(max-width:800px){body{height:auto}main{display:block}aside,#mid{margin-bottom:10px}#pages{max-height:70vh}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+<h1>Photo Sheet Maker</h1>
+<button id="theme"></button>
+<button id="new">New project</button>
+<button id="undo">Undo</button>
+<button id="redo">Redo</button>
+<select id="orient"><option value="p">Portrait</option><option value="l">Landscape</option></select>
+<span>Margin <input id="margin" type="number" min="0" max="30" step="0.5" style="width:64px"> mm</span>
+<span>Row gap <input id="rowgap" type="number" min="0" max="100" step="0.5" style="width:64px"> mm</span>
+<span>Zoom <input id="zoom" type="range" min="1" max="6" step="0.1" value="3"></span>
+<button id="fit">Fit page</button>
+<button id="export" class="main">Export PDF</button>
+</header>
+<main>
+<aside>
+<div id="drop">Drop photos here or click to upload<br><small>JPG, PNG, WebP</small></div>
+<input id="file" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+<div id="list"></div>
+</aside>
+<section id="mid"><div id="bar"><button data-a="copy">Copy</button><button data-a="paste">Paste</button><button data-a="dupc">Duplicate</button><button data-a="delc">Delete</button><button data-a="reset">Reset layout</button><small>Drag to move. Drop on another frame to swap.</small></div><div id="pages"></div></section>
+<aside><div id="warn" role="status"></div><div id="props"></div></aside>
+</main>
+<div id="toast" role="status"></div>
+<script>
+const $=id=>document.getElementById(id);
+const UNIT={mm:1,cm:10,in:25.4};
+const PRESET={passport:[38.1,50.8],stamp:[20,25],two:[50.8,50.8],four:[101.6,152.4],big:[150,220]};
+const PX=25.4/300; // one border px = one dot at 300 PPI
+let cell=null,clip=null;
+function setTheme(t){document.documentElement.dataset.theme=t;$('theme').textContent=t==='dark'?'Light mode':'Dark mode';try{localStorage.setItem('theme',t)}catch(e){}}
+let saved;try{saved=localStorage.getItem('theme')}catch(e){}
+setTheme(saved||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+$('theme').onclick=()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark');
+let S={items:[],margin:5,orient:'p'},sel=null,past=[],future=[],last,replaceId=null,db;
+const images={}; // id -> {blob,url,w,h}
+
+const snap=()=>JSON.stringify(S);
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function commit(){const now=snap();if(now!==last){past.push(last);future=[];last=now;save()}render()}
+function travel(from,to){if(!from.length)return;to.push(last);last=from.pop();S=JSON.parse(last);save();render()}
+
+function store(mode){return db.transaction('k',mode).objectStore('k')}
+function save(){try{store('readwrite').put({s:last,blobs:Object.fromEntries(Object.entries(images).map(([k,v])=>[k,v.blob]))},'p')}catch(e){}}
+async function addImage(blob){
+  const url=URL.createObjectURL(blob),i=new Image();i.src=url;await i.decode();
+  const id=uid();images[id]={blob,url,w:i.naturalWidth,h:i.naturalHeight};return id;
+}
+async function upload(files){
+  for(const f of files){
+    if(!/^image\/(jpeg|png|webp)$/.test(f.type))continue;
+    try{
+      const img=await addImage(f),old=S.items.find(x=>x.id===replaceId);
+      if(old){old.img=img;replaceId=null;continue}
+      const it={id:uid(),img,name:f.name.replace(/\.\w+$/,''),preset:'passport',unit:'in',w:38.1,h:50.8,perRow:5,copies:5,gapX:2,gapY:2,border:1,color:'#000000'};
+      S.items.push(it);sel=it.id;
+    }catch(e){alert('Could not read '+f.name)}
+  }
+  replaceId=null;commit();
+}
+
+const size=()=>S.orient==='p'?[210,297]:[297,210];
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function layout(){
+  const[W,H]=size(),m=S.margin,cells=[],warn=[];let y=m,p=0;
+  for(const it of S.items){
+    const rowW=it.perRow*it.w+(it.perRow-1)*it.gapX;
+    if(rowW>W-2*m+.01){warn.push(`${it.name}: ${it.perRow} per row needs ${rowW.toFixed(1)} mm, but only ${(W-2*m).toFixed(1)} mm is free. Not placed.`);continue}
+    if(it.h>H-2*m+.01){warn.push(`${it.name}: photo is taller than the page. Not placed.`);continue}
+    for(let n=0;n<it.copies;n+=it.perRow){
+      if(y+it.h>H-m+.01){p++;y=m}
+      for(let c=0;c<Math.min(it.perRow,it.copies-n);c++){
+        const k=n+c,mv=it.moved?.[k],src=S.items.find(x=>x.id===it.alt?.[k])||it;
+        cells.push({it,n:k,src,p:mv?mv.p:p,x:mv?clamp(mv.x,0,W-it.w):m+c*(it.w+it.gapX),y:mv?clamp(mv.y,0,H-it.h):y});
+      }
+      y+=it.h+(S.gapY??2);
+    }
+  }
+  const pages=Array.from({length:Math.max(0,...cells.map(c=>c.p))+1},(_,i)=>cells.filter(c=>c.p===i));
+  return{W,H,pages,warn};
+}
+// photo inside the border: "fit" shows all of it, "fill" crops the overflow
+function place({it,src,x,y}){
+  const b=Math.min(it.border*PX,it.w/4,it.h/4),im=images[src.img],iw=it.w-2*b,ih=it.h-2*b;
+  const k=Math[it.fit==='fill'?'max':'min'](iw/im.w,ih/im.h),w=im.w*k,h=im.h*k;
+  return{b,im,w,h,iw,ih,x:x+(it.w-w)/2,y:y+(it.h-h)/2,ppi:25.4/k};
+}
+function render(){
+  const L=layout(),z=+$('zoom').value,low=new Set();
+  $('orient').value=S.orient;$('margin').value=S.margin;$('rowgap').value=S.gapY??2;
+  $('pages').innerHTML=L.pages.map((list,p)=>`<svg class="pg" data-p="${p}" width="${L.W*z}" height="${L.H*z}" viewBox="0 0 ${L.W} ${L.H}">`+list.map(c=>{
+    const q=place(c),it=c.it,on=sel===it.id&&cell===c.n,r=8/z;if(q.ppi<299)low.add(`${c.src.name}: only ${Math.round(q.ppi)} PPI at this size.`);
+    return`<g data-id="${it.id}" data-n="${c.n}"><rect x="${c.x}" y="${c.y}" width="${it.w}" height="${it.h}" fill="#fff"/><svg x="${c.x+q.b}" y="${c.y+q.b}" width="${q.iw}" height="${q.ih}"><image href="${q.im.url}" x="${(q.iw-q.w)/2}" y="${(q.ih-q.h)/2}" width="${q.w}" height="${q.h}"/></svg>`+
+    (q.b?`<rect x="${c.x+q.b/2}" y="${c.y+q.b/2}" width="${it.w-q.b}" height="${it.h-q.b}" fill="none" stroke="${it.color}" stroke-width="${q.b}"/>`:'')+
+    (on?`<rect x="${c.x}" y="${c.y}" width="${it.w}" height="${it.h}" fill="none" stroke="#0a6cff" stroke-width="${3/z}"/>`:'')+
+    `<g data-del="1" style="cursor:pointer"><title>Remove this photo</title><circle cx="${c.x+it.w-r*1.2}" cy="${c.y+r*1.2}" r="${r}" fill="#e5484d" stroke="#fff" stroke-width="${1.5/z}"/><text x="${c.x+it.w-r*1.2}" y="${c.y+r*1.2}" fill="#fff" font-size="${r*1.7}" text-anchor="middle" dominant-baseline="central">×</text></g>`+'</g>';
+  }).join('')+'</svg>').join('');
+  $('warn').innerHTML=[...L.warn,...low].map(t=>`<p>${esc(t)}</p>`).join('');
+  $('list').innerHTML=S.items.map(i=>`<div class="it ${i.id===sel?'on':''}" data-id="${i.id}" tabindex="0"><img src="${images[i.img].url}" alt=""><span>${esc(i.name)}<br><small>${i.copies} copies</small></span><button data-x="${i.id}" aria-label="Remove ${esc(i.name)}">×</button></div>`).join('');
+  props();
+}
+function props(){
+  const i=S.items.find(x=>x.id===sel);
+  if(!i){$('props').innerHTML='<p>Upload or select a photo to set its size, copies and border.</p>';return}
+  const num=(k,t,v,min=0,step='any',max='')=>`<label>${t}<input data-k="${k}" type="number" min="${min}" max="${max}" step="${step}" value="${v}"></label>`;
+  const opt=(k,t,o)=>`<label>${t}<select data-k="${k}">${Object.entries(o).map(([v,n])=>`<option value="${v}" ${i[k]===v?'selected':''}>${n}</option>`).join('')}</select></label>`;
+  const u=UNIT[i.unit],r=v=>+(v/u).toFixed(3);
+  $('props').innerHTML=`<label>Name<input data-k="name" value="${esc(i.name)}"></label>`+
+    opt('preset','Size',{passport:'Passport 1.5×2 in',stamp:'Stamp',two:'2×2 in',four:'4×6 in',big:'150×220 mm',custom:'Custom'})+opt('unit','Unit',{in:'Inches',mm:'mm',cm:'cm'})+opt('fit','Photo',{fit:'Fit (no crop)',fill:'Fill (crops edges)'})+
+    num('w','Width',r(i.w))+num('h','Height',r(i.h))+`<label>Rows<select data-k="mode"><option value="single">Single row</option><option value="multi" ${i.copies>i.perRow?'selected':''}>Multiple rows</option></select></label>`+
+    num('perRow','Photos per row',i.perRow,1,1)+(i.copies>i.perRow?num('rows','Number of rows',Math.ceil(i.copies/i.perRow),1,1)+num('copies','Total photos',i.copies,1,1,500):'')+
+    num('gapX','Side gap',r(i.gapX))+num('border','Border (px)',i.border,0,1,10)+
+    `<label>Border color<input data-k="color" type="color" value="${i.color}"></label><label>HEX<input data-k="color" value="${i.color}"></label>`+
+    ['turn:Swap width/height','max:Max per row','up:Move up','down:Move down','dup:Duplicate','rep:Replace photo','del:Remove'].map(s=>{const[a,t]=s.split(':');return`<button data-a="${a}">${t}</button> `}).join('');
+}
+
+$('props').onchange=e=>{
+  const i=S.items.find(x=>x.id===sel),k=e.target.dataset.k;let v=e.target.value;
+  if(k==='name')i.name=v;
+  else if(k==='fit')i.fit=v;
+  else if(k==='mode')i.copies=v==='single'?Math.min(i.copies,i.perRow):Math.min(500,i.perRow*2);
+  else if(k==='rows')i.copies=Math.min(500,i.perRow*Math.max(1,Math.round(+v)||1));
+  else if(k==='perRow'){const one=i.copies<=i.perRow;i.perRow=Math.min(500,Math.max(1,Math.round(+v)||1));if(one)i.copies=i.perRow}
+  else if(k==='unit')i.unit=v;
+  else if(k==='preset'){i.preset=v;if(PRESET[v])[i.w,i.h]=PRESET[v]}
+  else if(k==='color'){if(/^#[0-9a-f]{6}$/i.test(v))i.color=v}
+  else{
+    v=+v;
+    if(['w','h','gapX','gapY'].includes(k))v*=UNIT[i.unit];
+    const ok=Number.isFinite(v)&&v>=0&&(!['w','h'].includes(k)||v>=5&&v<=297);
+    if(ok){
+      if(k==='perRow'||k==='copies')v=Math.min(500,Math.max(1,Math.round(v)));
+      if(k==='border')v=Math.min(10,v);
+      i[k]=v;
+      if((k==='w'||k==='h')&&i.preset!=='stamp')i.preset='custom';
+    }
+  }
+  commit();
+};
+$('props').onclick=e=>{const a=e.target.dataset.a;if(a)act(a)};
+function toast(t){const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.opacity=0,2200)}
+function remove(id){S.items=S.items.filter(x=>x.id!==id);if(sel===id){sel=null;cell=null}}
+const shown=()=>{const i=S.items.find(x=>x.id===sel);return i&&(S.items.find(x=>x.id===i.alt?.[cell])||i)};
+function addCopy(id){const i=S.items.find(x=>x.id===id);if(!i||i.copies>=500)return;sel=id;cell=i.copies++;commit()}
+function dropCopy(){
+  const i=S.items.find(x=>x.id===sel);if(!i||cell===null)return toast('Select a photo on the page first');
+  for(const k of['moved','alt'])i[k]=Object.fromEntries(Object.entries(i[k]||{}).filter(([n])=>+n!==cell).map(([n,v])=>[+n>cell?n-1:n,v]));
+  if(--i.copies<1)remove(i.id);
+  cell=null;commit();
+}
+function act(a){
+  if(a==='paste')return clip?addCopy(clip):toast('Copy a photo first');
+  if(a==='reset'){S.items.forEach(i=>{delete i.moved;delete i.alt});return commit()}
+  if(a==='delc')return dropCopy();
+  const n=S.items.findIndex(x=>x.id===sel),i=S.items[n];if(!i)return toast('Select a photo first');
+  if(a==='copy'){clip=shown().id;return toast('Photo copied')}
+  if(a==='dupc')return addCopy(shown().id);
+  if(a==='rep'){replaceId=sel;$('file').click();return}
+  if(a==='del')remove(sel);
+  if(a==='dup'){const c={...i,id:uid(),moved:{},alt:{}};S.items.splice(n+1,0,c);sel=c.id;cell=null}
+  if(a==='turn'){[i.w,i.h]=[i.h,i.w];i.preset='custom'}
+  if(a==='max'){const room=size()[0]-2*S.margin;i.perRow=Math.max(1,Math.floor((room+i.gapX+.01)/(i.w+i.gapX)))}
+  const to=n+(a==='up'?-1:a==='down'?1:0);
+  if(to!==n&&S.items[to])[S.items[n],S.items[to]]=[S.items[to],i];
+  commit();
+}
+$('bar').onclick=e=>{const a=e.target.dataset.a;if(a)act(a)};
+$('list').onclick=e=>{
+  const x=e.target.dataset.x;if(x){remove(x);return commit()}
+  const g=e.target.closest('[data-id]');if(g){sel=g.dataset.id;cell=null;render()}
+};
+
+const at=(svg,e)=>new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+$('pages').onpointerdown=e=>{
+  const g=e.target.closest('g[data-n]');
+  if(!g){if(sel){cell=null;render()}return}
+  if(e.target.closest('[data-del]')){sel=g.dataset.id;cell=+g.dataset.n;return dropCopy()}
+  e.preventDefault();
+  const svg=g.closest('.pg'),p0=at(svg,e),id=g.dataset.id,n=+g.dataset.n;
+  let dragged=false;svg.style.zIndex=2;
+  const move=ev=>{const p=at(svg,ev),dx=p.x-p0.x,dy=p.y-p0.y;dragged||=Math.hypot(dx,dy)>1.5;if(dragged){g.setAttribute('transform',`translate(${dx} ${dy})`);g.style.opacity=.75}};
+  const end=ev=>{
+    removeEventListener('pointermove',move);removeEventListener('pointerup',end);removeEventListener('pointercancel',end);
+    sel=id;cell=n;
+    if(dragged&&ev.type==='pointerup')drop(ev,svg,p0,id,n);else render();
+  };
+  addEventListener('pointermove',move);addEventListener('pointerup',end);addEventListener('pointercancel',end);
+};
+function drop(e,from,p0,id,n){
+  const svg=document.elementsFromPoint(e.clientX,e.clientY).find(x=>x.matches('svg.pg'));
+  if(!svg)return render();
+  const L=layout(),all=L.pages.flat(),a=all.find(c=>c.it.id===id&&c.n===n),p=+svg.dataset.p,pt=at(svg,e);
+  const others=L.pages[p].filter(c=>c!==a),b=others.find(c=>pt.x>=c.x&&pt.x<=c.x+c.it.w&&pt.y>=c.y&&pt.y<=c.y+c.it.h);
+  if(b){
+    if(a.src===b.src){toast('Both frames hold the same photo');return render()}
+    (a.it.alt??={})[a.n]=b.src.id;(b.it.alt??={})[b.n]=a.src.id;toast('Photos swapped');return commit();
+  }
+  const m=S.margin,w=a.it.w,h=a.it.h;
+  const snapTo=(v,list)=>list.find(t=>Math.abs(t-v)<2.5)??v;
+  let x=pt.x-(p0.x-a.x),y=pt.y-(p0.y-a.y);
+  x=clamp(snapTo(x,[m,L.W-m-w,(L.W-w)/2,...others.flatMap(c=>[c.x,c.x+c.it.w+a.it.gapX,c.x-a.it.gapX-w])]),m,L.W-m-w);
+  y=clamp(snapTo(y,[m,L.H-m-h,...others.flatMap(c=>[c.y,c.y+c.it.h+(S.gapY??2),c.y-(S.gapY??2)-h])]),m,L.H-m-h);
+  if(others.some(c=>x<c.x+c.it.w-.05&&x+w>c.x+.05&&y<c.y+c.it.h-.05&&y+h>c.y+.05)){toast('No free space there');return render()}
+  (a.it.moved??={})[n]={p,x,y};commit();
+}
+$('list').onkeydown=e=>{if(e.key==='Enter'&&e.target.matches('.it'))e.target.click()};
+$('drop').onclick=()=>{replaceId=null;$('file').click()};
+$('file').onchange=e=>{const f=[...e.target.files];e.target.value='';upload(f)};
+document.ondragover=e=>e.preventDefault();
+document.ondrop=e=>{e.preventDefault();replaceId=null;upload(e.dataTransfer.files)};
+$('undo').onclick=()=>travel(past,future);
+$('redo').onclick=()=>travel(future,past);
+$('new').onclick=()=>{if(confirm('Clear all photos from this project?')){S.items=[];sel=null;commit()}};
+$('orient').onchange=e=>{S.orient=e.target.value;commit()};
+$('margin').onchange=e=>{S.margin=Math.min(30,Math.max(0,+e.target.value||0));commit()};
+$('zoom').oninput=render;
+$('rowgap').onchange=e=>{S.gapY=Math.min(100,Math.max(0,+e.target.value||0));S.items.forEach(i=>delete i.moved);commit()};
+$('fit').onclick=()=>{const p=$('pages'),L=layout();$('zoom').value=Math.min((p.clientWidth-32)/L.W,(p.clientHeight-32)/L.H);render()};
+document.onkeydown=e=>{
+  if(/INPUT|SELECT/.test(e.target.tagName))return;
+  const k=e.key.toLowerCase(),c=e.ctrlKey||e.metaKey;
+  const a=c?{c:'copy',v:'paste',d:'dupc'}[k]:(k==='delete'||k==='backspace')?(cell===null?'del':'delc'):null;
+  if(c&&(k==='z'||k==='y')){e.preventDefault();cell=null;k==='z'?travel(past,future):travel(future,past)}
+  else if(a){e.preventDefault();act(a)}
+};
+// Original JPG/PNG bytes are embedded as they are. WebP and rotated JPEGs go through a full-size canvas.
+async function embed(doc,blob){
+  const bytes=new Uint8Array(await blob.arrayBuffer());
+  if(blob.type==='image/png')return doc.embedPng(bytes);
+  if(blob.type==='image/jpeg'&&!rotated(bytes))return doc.embedJpg(bytes);
+  const bm=await createImageBitmap(blob),cv=document.createElement('canvas');
+  cv.width=bm.width;cv.height=bm.height;cv.getContext('2d').drawImage(bm,0,0);
+  const out=await new Promise(r=>cv.toBlob(r,'image/png'));
+  return doc.embedPng(await out.arrayBuffer());
+}
+function rotated(b){
+  const v=new DataView(b.buffer);
+  try{for(let p=2;p<v.byteLength;p+=2+v.getUint16(p+2)){
+    if(v.getUint16(p)===0xFFE1&&v.getUint32(p+4)===0x45786966){
+      const t=p+10,le=v.getUint16(t)===0x4949,d=t+v.getUint32(t+4,le);
+      for(let n=0;n<v.getUint16(d,le);n++){const q=d+2+n*12;if(v.getUint16(q,le)===0x112)return v.getUint16(q+8,le)>1}
+    }
+    if(v.getUint16(p)===0xFFDA)break;
+  }}catch(e){}
+  return false;
+}
+$('export').onclick=async()=>{
+  const L=layout();
+  if(!L.pages.flat().length)return alert('Add at least one photo that fits the page.');
+  if(L.warn.length&&!confirm('Some photos do not fit and will be left out:\n\n'+L.warn.join('\n')+'\n\nExport anyway?'))return;
+  $('export').disabled=true;
+  try{
+    const{PDFDocument,rgb,pushGraphicsState,popGraphicsState,rectangle,clip:cut,endPath}=PDFLib,doc=await PDFDocument.create(),cache={},pt=mm=>mm*72/25.4;
+    for(const cells of L.pages){
+      const page=doc.addPage([pt(L.W),pt(L.H)]);
+      for(const c of cells){
+        const q=place(c),it=c.it;
+        cache[c.src.img]??=await embed(doc,q.im.blob);
+        page.pushOperators(pushGraphicsState(),rectangle(pt(c.x+q.b),pt(L.H-c.y-it.h+q.b),pt(q.iw),pt(q.ih)),cut(),endPath());
+        page.drawImage(cache[c.src.img],{x:pt(q.x),y:pt(L.H-q.y-q.h),width:pt(q.w),height:pt(q.h)});
+        page.pushOperators(popGraphicsState());
+        if(q.b){
+          const n=parseInt(it.color.slice(1),16);
+          page.drawRectangle({x:pt(c.x+q.b/2),y:pt(L.H-c.y-it.h+q.b/2),width:pt(it.w-q.b),height:pt(it.h-q.b),borderWidth:pt(q.b),borderColor:rgb((n>>16)/255,(n>>8&255)/255,(n&255)/255)});
+        }
+      }
+    }
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([await doc.save()],{type:'application/pdf'}));
+    a.download='photo-sheet.pdf';a.click();
+  }catch(e){alert('Export failed: '+e.message)}
+  $('export').disabled=false;
+};
+
+async function restore(){
+  try{
+    db=await new Promise((ok,no)=>{const r=indexedDB.open('photosheet',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onsuccess=()=>ok(r.result);r.onerror=no});
+    const d=await new Promise(ok=>{const r=store('readonly').get('p');r.onsuccess=()=>ok(r.result)});
+    if(d){
+      for(const[k,blob]of Object.entries(d.blobs)){const id=await addImage(blob);images[k]=images[id];delete images[id]}
+      S=JSON.parse(d.s);
+    }
+  }catch(e){}
+  last=snap();render();
+}
+restore();
+</script>
+</body>
+</html>
