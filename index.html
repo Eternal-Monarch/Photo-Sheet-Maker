@@ -6,12 +6,11 @@
 <title>Photo Sheet Maker</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <style>
-:root{color-scheme:light;--bg:#dfe9f3;--glass:#ffffff8c;--ink:#14233a;--line:#ffffffb0;--edge:#31507a33;--accent:#0a6cff;--a:#7cc4ff;--b:#c7a6ff;--c:#7ef0d0}
-[data-theme=dark]{color-scheme:dark;--bg:#0c1322;--glass:#1b274099;--ink:#e8eefb;--line:#ffffff24;--edge:#ffffff24;--accent:#5aa2ff;--a:#1d5d99;--b:#59389a;--c:#11705c}
+:root{color-scheme:light;--bg:#dfe9f3;--glass:#ffffffcc;--ink:#14233a;--line:#ffffffb0;--edge:#31507a33;--accent:#0a6cff;--a:#7cc4ff;--b:#c7a6ff;--c:#7ef0d0}
+[data-theme=dark]{color-scheme:dark;--bg:#0c1322;--glass:#1b2740e6;--ink:#e8eefb;--line:#ffffff24;--edge:#ffffff24;--accent:#5aa2ff;--a:#1d5d99;--b:#59389a;--c:#11705c}
 *{box-sizing:border-box}
-body{margin:0;height:100vh;display:flex;flex-direction:column;gap:10px;padding:10px;font:14px system-ui,sans-serif;color:var(--ink);background:radial-gradient(at 8% 12%,var(--a),transparent 45%),radial-gradient(at 92% 18%,var(--b),transparent 45%),radial-gradient(at 55% 100%,var(--c),transparent 50%),var(--bg);background-size:140% 140%;animation:flow 18s ease-in-out infinite alternate}
-@keyframes flow{to{background-position:100% 100%}}
-header,aside,#pages,#bar{background:var(--glass);border:1px solid var(--line);border-radius:18px;backdrop-filter:blur(22px) saturate(170%);-webkit-backdrop-filter:blur(22px) saturate(170%);box-shadow:inset 0 1px 1px var(--line),0 10px 30px #0b1f4422}
+body{margin:0;height:100vh;display:flex;flex-direction:column;gap:10px;padding:10px;font:14px system-ui,sans-serif;color:var(--ink);background:radial-gradient(at 8% 12%,var(--a),transparent 45%),radial-gradient(at 92% 18%,var(--b),transparent 45%),radial-gradient(at 55% 100%,var(--c),transparent 50%),var(--bg)}
+header,aside,#pages,#bar{background:var(--glass);border:1px solid var(--line);border-radius:18px;box-shadow:inset 0 1px 1px var(--line),0 10px 30px #0b1f4422}
 header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px 14px}
 h1{font-size:17px;margin:0 auto 0 0}
 button,input,select{font:inherit;color:inherit;background:var(--glass);border:1px solid var(--edge);border-radius:10px;padding:5px 10px}
@@ -27,7 +26,7 @@ aside{overflow:auto;padding:12px}
 #pages{flex:1;overflow:auto;padding:16px}
 #pages svg.pg{display:block;margin:0 auto 16px;background:#fff;box-shadow:0 8px 28px #0004;overflow:visible;position:relative;user-select:none}
 g[data-n]{cursor:grab;touch-action:none}
-g[data-n]:hover,g[data-n].hov{filter:brightness(1.12) drop-shadow(0 0 1.5px #0a6cff)}
+g[data-n]:hover,g[data-n].hov{opacity:.85}
 .tab{cursor:pointer;fill:#0a6cff;opacity:.25}.tab:hover{opacity:1}
 #drop{border:2px dashed var(--accent);border-radius:14px;padding:18px;text-align:center;cursor:pointer}
 .it{display:flex;gap:8px;align-items:center;padding:7px;margin-top:8px;border:1px solid var(--edge);border-radius:14px;cursor:pointer;background:var(--glass)}
@@ -79,7 +78,7 @@ const PRESET={passport:[38.1,50.8],stamp:[20,25],two:[50.8,50.8],four:[101.6,152
 const PX=25.4/300; // one border px = one dot at 300 PPI
 let cell=null,clip=[],picks=new Set();
 const key=c=>c.it.id+':'+c.n,rowOf=c=>c.p+':'+c.y.toFixed(1),MARK='photosheet-copy';
-function setTheme(t){document.documentElement.dataset.theme=t;$('theme').textContent=t==='dark'?'Light mode':'Dark mode';try{localStorage.setItem('theme',t)}catch(e){}}
+function setTheme(t){document.documentElement.dataset.theme=t;$('theme').textContent=t==='dark'?'☀️ Light mode':'🌙 Dark mode';try{localStorage.setItem('theme',t)}catch(e){}}
 let saved;try{saved=localStorage.getItem('theme')}catch(e){}
 setTheme(saved||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
 $('theme').onclick=()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark');
@@ -93,10 +92,15 @@ function commit(){const now=snap();if(now!==last){past.push(last);future=[];last
 function travel(from,to){if(!from.length)return;to.push(last);last=from.pop();S=JSON.parse(last);save();render()}
 
 function store(mode){return db.transaction('k',mode).objectStore('k')}
-function save(){try{store('readwrite').put({s:last,blobs:Object.fromEntries(Object.entries(images).map(([k,v])=>[k,v.blob]))},'p')}catch(e){}}
+let timer;
+function save(){clearTimeout(timer);timer=setTimeout(write,600)}
+addEventListener('pagehide',()=>{clearTimeout(timer);write()});
+function write(){try{store('readwrite').put({s:last,blobs:Object.fromEntries(Object.entries(images).map(([k,v])=>[k,v.blob]))},'p')}catch(e){}}
 async function addImage(blob){
   const url=URL.createObjectURL(blob),i=new Image();i.src=url;await i.decode();
-  const id=uid();images[id]={blob,url,w:i.naturalWidth,h:i.naturalHeight};return id;
+  let prev=url;const k=700/Math.max(i.naturalWidth,i.naturalHeight);
+  if(k<1){const cv=document.createElement('canvas');cv.width=Math.round(i.naturalWidth*k);cv.height=Math.round(i.naturalHeight*k);const g=cv.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(i,0,0,cv.width,cv.height);prev=URL.createObjectURL(await new Promise(r=>cv.toBlob(r,'image/jpeg',.9)))}
+  const id=uid();images[id]={blob,url,prev,w:i.naturalWidth,h:i.naturalHeight};return id;
 }
 async function upload(files){
   for(const f of files){
@@ -105,6 +109,9 @@ async function upload(files){
       const img=await addImage(f),old=S.items.find(x=>x.id===replaceId);
       if(old){old.img=img;replaceId=null;continue}
       const it={id:uid(),img,name:f.name.replace(/\.\w+$/,''),preset:'passport',unit:'in',w:38.1,h:50.8,perRow:5,copies:5,gapX:2,gapY:2,border:1,color:'#000000'};
+      const base=S.items.find(x=>x.id===sel)||S.items.at(-1);
+      if(base)for(const k of['preset','unit','w','h','perRow','gapX','border','color','fit'])if(base[k]!==undefined)it[k]=base[k];
+      if(base)it.copies=base.perRow;
       S.items.push(it);sel=it.id;
     }catch(e){alert('Could not read '+f.name)}
   }
@@ -144,7 +151,7 @@ function render(){
   $('orient').value=S.orient;$('margin').value=S.margin;$('rowgap').value=S.gapY??2;
   $('pages').innerHTML=L.pages.map((list,p)=>`<svg class="pg" data-p="${p}" width="${L.W*z}" height="${L.H*z}" viewBox="0 0 ${L.W} ${L.H}">`+list.map(c=>{
     const q=place(c),it=c.it,on=picks.has(key(c)),r=8/z;if(q.ppi<299)low.add(`${c.src.name}: only ${Math.round(q.ppi)} PPI at this size.`);
-    return(S.guides?`<rect x="${c.x-.5}" y="${c.y-.5}" width="${it.w+1}" height="${it.h+1}" fill="none" stroke="#888" stroke-width=".15" stroke-dasharray="2 1.5"/>`:'')+`<g data-id="${it.id}" data-n="${c.n}" data-row="${rowOf(c)}"><rect x="${c.x}" y="${c.y}" width="${it.w}" height="${it.h}" fill="#fff"/><svg x="${c.x+q.b}" y="${c.y+q.b}" width="${q.iw}" height="${q.ih}"><image href="${q.im.url}" x="${(q.iw-q.w)/2}" y="${(q.ih-q.h)/2}" width="${q.w}" height="${q.h}"/></svg>`+
+    return(S.guides?`<rect x="${c.x-.5}" y="${c.y-.5}" width="${it.w+1}" height="${it.h+1}" fill="none" stroke="#888" stroke-width=".15" stroke-dasharray="2 1.5"/>`:'')+`<g data-id="${it.id}" data-n="${c.n}" data-row="${rowOf(c)}"><rect x="${c.x}" y="${c.y}" width="${it.w}" height="${it.h}" fill="#fff"/><svg x="${c.x+q.b}" y="${c.y+q.b}" width="${q.iw}" height="${q.ih}"><image href="${q.im.prev}" x="${(q.iw-q.w)/2}" y="${(q.ih-q.h)/2}" width="${q.w}" height="${q.h}"/></svg>`+
     (q.b?`<rect x="${c.x+q.b/2}" y="${c.y+q.b/2}" width="${it.w-q.b}" height="${it.h-q.b}" fill="none" stroke="${it.color}" stroke-width="${q.b}"/>`:'')+
     (on?`<rect x="${c.x}" y="${c.y}" width="${it.w}" height="${it.h}" fill="none" stroke="#0a6cff" stroke-width="${3/z}"/>`:'')+
     (on&&picks.size===1?`<rect data-size="1" x="${c.x+it.w-12/z}" y="${c.y+it.h-12/z}" width="${12/z}" height="${12/z}" fill="#0a6cff" style="cursor:nwse-resize"><title>Drag to resize (Shift = free)</title></rect>`:'')+
@@ -153,7 +160,7 @@ function render(){
   const one=picks.size===1&&L.pages.flat().find(c=>picks.has(key(c)));
   $('px').value=one?+one.x.toFixed(1):'';$('py').value=one?+one.y.toFixed(1):'';$('px').disabled=$('py').disabled=!one;$('guides').checked=!!S.guides;
   $('warn').innerHTML=[...L.warn,...low].map(t=>`<p>${esc(t)}</p>`).join('');
-  $('list').innerHTML=S.items.map(i=>`<div class="it ${i.id===sel?'on':''}" data-id="${i.id}" tabindex="0"><img src="${images[i.img].url}" alt=""><span>${esc(i.name)}<br><small>${i.copies} copies</small></span><button data-x="${i.id}" aria-label="Remove ${esc(i.name)}">×</button></div>`).join('');
+  $('list').innerHTML=S.items.map(i=>`<div class="it ${i.id===sel?'on':''}" data-id="${i.id}" tabindex="0"><img src="${images[i.img].prev}" alt=""><span>${esc(i.name)}<br><small>${i.copies} copies</small></span><button data-x="${i.id}" aria-label="Remove ${esc(i.name)}">×</button></div>`).join('');
   props();
 }
 function props(){
@@ -295,7 +302,7 @@ function act(a){
 let chosen=null;
 function thumbs(){
   const ids=[...new Set([...S.items.map(i=>i.img),...(chosen?[chosen]:[])])];
-  $('rdlist').innerHTML=ids.map(id=>`<img data-img="${id}" src="${images[id].url}" tabindex="0" alt="Photo option" style="width:80px;height:100px;object-fit:contain;cursor:pointer;border:3px solid ${id===chosen?'var(--accent)':'transparent'}">`).join('');
+  $('rdlist').innerHTML=ids.map(id=>`<img data-img="${id}" src="${images[id].prev}" tabindex="0" alt="Photo option" style="width:80px;height:100px;object-fit:contain;cursor:pointer;border:3px solid ${id===chosen?'var(--accent)':'transparent'}">`).join('');
   $('rdok').disabled=!chosen;
 }
 function openReplace(){if(!picked().length)return toast('Select a photo on the page first');chosen=null;thumbs();$('rd').showModal()}
@@ -370,10 +377,11 @@ $('redo').onclick=()=>travel(future,past);
 $('new').onclick=()=>{if(confirm('Clear all photos from this project?')){S.items=[];sel=null;commit()}};
 $('orient').onchange=e=>{S.orient=e.target.value;commit()};
 $('margin').onchange=e=>{S.margin=Math.min(30,Math.max(0,+e.target.value||0));commit()};
-$('zoom').oninput=render;
+let frame;$('zoom').oninput=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(render)};
 $('rowgap').onchange=e=>{S.gapY=Math.min(100,Math.max(0,+e.target.value||0));S.items.forEach(i=>delete i.moved);commit()};
 $('fit').onclick=()=>{const p=$('pages'),L=layout();$('zoom').value=Math.min((p.clientWidth-32)/L.W,(p.clientHeight-32)/L.H);render()};
 document.onkeydown=e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();$('export').click();return}
   if($('rd').open||/INPUT|SELECT/.test(e.target.tagName))return;
   const k=e.key.toLowerCase(),c=e.ctrlKey||e.metaKey,d=e.shiftKey?5:1;
   const arrow={arrowleft:[-d,0],arrowright:[d,0],arrowup:[0,-d],arrowdown:[0,d]}[k];
