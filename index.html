@@ -52,6 +52,8 @@ label input,label select{width:130px}
 <button id="redo">Redo</button>
 <select id="orient"><option value="p">Portrait</option><option value="l">Landscape</option></select>
 <span>Margin <input id="margin" type="number" min="0" max="30" step="0.5" style="width:64px"> mm</span>
+<button id="openpc" class="main" title="Ctrl+O">📂 Open from PC</button>
+<button id="arrange" class="main">Arrange rows</button>
 <button id="allpass" class="main">All passport</button>
 <span>Photo gap <input id="colgap" type="number" min="0" max="50" step="0.1" style="width:64px"> mm</span>
 <span>Row gap <input id="rowgap" type="number" min="0" max="100" step="0.5" style="width:64px"> mm</span>
@@ -62,7 +64,7 @@ label input,label select{width:130px}
 <main>
 <aside>
 <div id="drop">Drop photos here or click to upload<br><small>JPG, PNG, WebP</small></div>
-<input id="file" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+<input id="file" type="file" accept="image/jpeg,image/png,image/webp,.json" multiple hidden>
 <div id="list"></div>
 </aside>
 <section id="mid"><div id="bar"><button data-a="copy">Copy</button><button data-a="paste">Paste</button><button data-a="dupc">Duplicate</button><button data-a="delc">Delete</button><button data-a="swapin" class="main">Replace selected</button><button data-a="row" class="main" title="Ctrl+Shift+V">Paste row</button><button data-a="fill">Fill page</button><button data-a="rot">Rotate photo</button><button data-a="tight">Gap −</button><button data-a="wide">Gap +</button><button data-a="reset">Reset layout</button><label>X <input id="px" type="number" step="0.5" style="width:70px"></label><label>Y <input id="py" type="number" step="0.5" style="width:70px"></label><label><input id="guides" type="checkbox" style="width:auto">Cut guides</label><details style="width:100%"><summary>More tools</summary><p>Align <button data-a="alL">Left</button><button data-a="alC">Center</button><button data-a="alR">Right</button><button data-a="alT">Top</button><button data-a="alM">Middle</button><button data-a="alB">Bottom</button><button data-a="dist">Distribute</button></p><p><button data-a="cut">Cut</button><button data-a="flipH">Flip ↔</button><button data-a="flipV">Flip ↕</button><button data-a="lock">Lock/Unlock</button><button data-a="fxreset">Reset photo</button></p><p>Inside frame: Zoom <input data-f="z" type="number" min="0.2" max="5" step="0.05" style="width:70px"> Left/right % <input data-f="ox" type="number" step="2" style="width:64px"> Up/down % <input data-f="oy" type="number" step="2" style="width:64px"> Angle <input data-f="r" type="number" step="1" style="width:64px"></p><p><button data-a="save">Save project</button><button data-a="open">Open project</button><button data-a="png">Export PNG</button><button data-a="jpg">Export JPG</button><label style="display:inline-flex;margin-left:10px"><input id="grid" type="checkbox" style="width:auto">Grid (screen only)</label><input id="proj" type="file" accept=".json" hidden></p></details><small>Shift+click or drag a box to select many. Double-click or use the left tab for a row. Arrows move (Shift = 5 mm). [ and ] change the gap. Tab goes to the next photo.</small></div><div id="pages"></div></section>
@@ -106,6 +108,7 @@ async function addImage(blob){
 }
 async function upload(files){
   for(const f of files){
+    if(/\.json$/i.test(f.name)){await openProject(f);continue}
     if(!/^image\/(jpeg|png|webp)$/.test(f.type))continue;
     try{
       const img=await addImage(f),old=S.items.find(x=>x.id===replaceId);
@@ -412,7 +415,20 @@ $('rdok').onclick=()=>{picked().forEach(c=>(c.it.alt??={})[c.n]='img:'+chosen+'|
 $('bar').onclick=e=>{const a=e.target.dataset.a;if(a)act(a)};
 document.querySelectorAll('[data-f]').forEach(e=>e.onchange=()=>{const k=e.dataset.f,v=+e.value||0;setFx(f=>f[k]=k==='z'?clamp(v||1,.2,5):clamp(v,-360,360))});
 $('grid').onchange=e=>{grid=e.target.checked;render()};
-$('proj').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const d=JSON.parse(await f.text()),blobs={};for(const[k,u]of Object.entries(d.data))blobs[k]=await(await fetch(u)).blob();await load(d.s,blobs);picks.clear();sel=null;commit()}catch(x){toast('Not a valid project file')}};
+async function openProject(f){try{const d=JSON.parse(await f.text()),blobs={};for(const[k,u]of Object.entries(d.data))blobs[k]=await(await fetch(u)).blob();await load(d.s,blobs);picks.clear();sel=null;commit()}catch(x){toast('Not a valid project file')}}
+$('proj').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)openProject(f)};
+$('openpc').onclick=()=>{replaceId=null;$('file').click()};
+// every photo gets full rows in the selected photo's format
+$('arrange').onclick=()=>{
+  const base=S.items.find(x=>x.id===sel)||S.items[0];if(!base)return toast('Open photos first');
+  const g=S.gapX??2.3,per=Math.max(1,Math.floor((size()[0]-2*S.margin+g+.05)/(base.w+g)));
+  for(const i of S.items){
+    for(const k of['preset','unit','w','h','border','color','fit'])if(base[k]!==undefined)i[k]=base[k];
+    Object.assign(i,{gapX:g,join:false,perRow:per,copies:Math.min(500,Math.max(1,Math.ceil(i.copies/per))*per)});
+    for(const n in i.moved||{})if(!i.fx?.[n]?.lock)delete i.moved[n];
+  }
+  picks.clear();commit();toast(`${per} photos per row, ${g} mm gap`);
+};
 $('pages').onwheel=e=>{if(!e.ctrlKey)return;e.preventDefault();$('zoom').value=+$('zoom').value-Math.sign(e.deltaY)*.25;render()};
 addEventListener('keyup',e=>{if(e.code==='Space')space=false});
 $('guides').onchange=e=>{S.guides=e.target.checked;commit()};
@@ -504,6 +520,7 @@ $('rowgap').onchange=e=>{S.gapY=Math.min(100,Math.max(0,+e.target.value||0));S.i
 $('fit').onclick=()=>{const p=$('pages'),L=layout();$('zoom').value=Math.min((p.clientWidth-32)/L.W,(p.clientHeight-32)/L.H);render()};
 document.onkeydown=e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();$('export').click();return}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='o'){e.preventDefault();$('openpc').click();return}
   if($('rd').open||/INPUT|SELECT/.test(e.target.tagName))return;
   const k=e.key.toLowerCase(),c=e.ctrlKey||e.metaKey,d=e.shiftKey?5:.5;
   if(e.code==='Space'){e.preventDefault();space=true;return}
