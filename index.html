@@ -52,6 +52,8 @@ label input,label select{width:130px}
 <button id="redo">Redo</button>
 <select id="orient"><option value="p">Portrait</option><option value="l">Landscape</option></select>
 <span>Margin <input id="margin" type="number" min="0" max="30" step="0.5" style="width:64px"> mm</span>
+<button id="allpass" class="main">All passport</button>
+<span>Photo gap <input id="colgap" type="number" min="0" max="50" step="0.1" style="width:64px"> mm</span>
 <span>Row gap <input id="rowgap" type="number" min="0" max="100" step="0.5" style="width:64px"> mm</span>
 <span>Zoom <input id="zoom" type="range" min="1" max="6" step="0.1" value="3"></span>
 <button id="fit">Fit page</button>
@@ -63,7 +65,7 @@ label input,label select{width:130px}
 <input id="file" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
 <div id="list"></div>
 </aside>
-<section id="mid"><div id="bar"><button data-a="copy">Copy</button><button data-a="paste">Paste</button><button data-a="dupc">Duplicate</button><button data-a="delc">Delete</button><button data-a="swapin" class="main">Replace selected</button><button data-a="fill">Fill page</button><button data-a="rot">Rotate photo</button><button data-a="reset">Reset layout</button><label>X <input id="px" type="number" step="0.5" style="width:70px"></label><label>Y <input id="py" type="number" step="0.5" style="width:70px"></label><label><input id="guides" type="checkbox" style="width:auto">Cut guides</label><small>Shift+click or drag a box to select many. Double-click or use the left tab for a row. Arrows nudge.</small></div><div id="pages"></div></section>
+<section id="mid"><div id="bar"><button data-a="copy">Copy</button><button data-a="paste">Paste</button><button data-a="dupc">Duplicate</button><button data-a="delc">Delete</button><button data-a="swapin" class="main">Replace selected</button><button data-a="row" class="main" title="Ctrl+Shift+V">Paste row</button><button data-a="fill">Fill page</button><button data-a="rot">Rotate photo</button><button data-a="tight">Gap −</button><button data-a="wide">Gap +</button><button data-a="reset">Reset layout</button><label>X <input id="px" type="number" step="0.5" style="width:70px"></label><label>Y <input id="py" type="number" step="0.5" style="width:70px"></label><label><input id="guides" type="checkbox" style="width:auto">Cut guides</label><details style="width:100%"><summary>More tools</summary><p>Align <button data-a="alL">Left</button><button data-a="alC">Center</button><button data-a="alR">Right</button><button data-a="alT">Top</button><button data-a="alM">Middle</button><button data-a="alB">Bottom</button><button data-a="dist">Distribute</button></p><p><button data-a="cut">Cut</button><button data-a="flipH">Flip ↔</button><button data-a="flipV">Flip ↕</button><button data-a="lock">Lock/Unlock</button><button data-a="fxreset">Reset photo</button></p><p>Inside frame: Zoom <input data-f="z" type="number" min="0.2" max="5" step="0.05" style="width:70px"> Left/right % <input data-f="ox" type="number" step="2" style="width:64px"> Up/down % <input data-f="oy" type="number" step="2" style="width:64px"> Angle <input data-f="r" type="number" step="1" style="width:64px"></p><p><button data-a="save">Save project</button><button data-a="open">Open project</button><button data-a="png">Export PNG</button><button data-a="jpg">Export JPG</button><label style="display:inline-flex;margin-left:10px"><input id="grid" type="checkbox" style="width:auto">Grid (screen only)</label><input id="proj" type="file" accept=".json" hidden></p></details><small>Shift+click or drag a box to select many. Double-click or use the left tab for a row. Arrows move (Shift = 5 mm). [ and ] change the gap. Tab goes to the next photo.</small></div><div id="pages"></div></section>
 <aside><div id="warn" role="status"></div><div id="props"></div></aside>
 </main>
 <dialog id="rd" style="max-width:420px;border-radius:16px;background:var(--bg);color:var(--ink)">
@@ -108,7 +110,7 @@ async function upload(files){
     try{
       const img=await addImage(f),old=S.items.find(x=>x.id===replaceId);
       if(old){old.img=img;replaceId=null;continue}
-      const it={id:uid(),img,name:f.name.replace(/\.\w+$/,''),preset:'passport',unit:'in',w:38.1,h:50.8,perRow:5,copies:5,gapX:2,gapY:2,border:1,color:'#000000'};
+      const it={id:uid(),img,name:f.name.replace(/\.\w+$/,''),preset:'passport',unit:'in',w:38.1,h:50.8,perRow:5,copies:5,gapX:S.gapX??2.3,gapY:2,border:1,color:'#000000'};
       const base=S.items.find(x=>x.id===sel)||S.items.at(-1);
       if(base)for(const k of['preset','unit','w','h','perRow','gapX','border','color','fit'])if(base[k]!==undefined)it[k]=base[k];
       if(base)it.copies=base.perRow;
@@ -146,19 +148,33 @@ function place({it,src,x,y}){
   const k=Math[it.fit==='fill'?'max':'min'](iw/im.w,ih/im.h),w=im.w*k,h=im.h*k;
   return{b,im,w,h,iw,ih,x:x+(it.w-w)/2,y:y+(it.h-h)/2,ppi:25.4/k};
 }
+const fxOf=c=>c.it.fx?.[c.n]||{};
+const capH=c=>c.it.caption?Math.min(6,c.it.h*.13):0;
+async function paint(g,c,q,k){
+  const f=fxOf(c),bm=await createImageBitmap(q.im.blob);
+  g.save();g.beginPath();g.rect((c.x+q.b)*k,(c.y+q.b)*k,q.iw*k,q.ih*k);g.clip();g.fillStyle='#fff';g.fill();
+  g.save();g.translate((c.x+c.it.w/2+(f.ox||0)/100*q.iw)*k,(c.y+c.it.h/2+(f.oy||0)/100*q.ih)*k);g.rotate((f.r||0)*Math.PI/180);
+  g.scale((f.z||1)*(f.fh?-1:1),(f.z||1)*(f.fv?-1:1));g.imageSmoothingQuality='high';g.drawImage(bm,-q.w*k/2,-q.h*k/2,q.w*k,q.h*k);g.restore();
+  const h=capH(c);if(h){const y=c.y+c.it.h-q.b-h;g.fillStyle='#fff';g.fillRect((c.x+q.b)*k,y*k,q.iw*k,h*k);g.fillStyle='#000';g.textAlign='center';g.textBaseline='middle';g.font=`${h*.6*k}px sans-serif`;g.fillText(c.it.caption,(c.x+c.it.w/2)*k,(y+h/2)*k,(q.iw-1)*k)}
+  g.restore();
+}
 function render(){
   const L=layout(),z=+$('zoom').value,low=new Set();
-  $('orient').value=S.orient;$('margin').value=S.margin;$('rowgap').value=S.gapY??2;
+  $('orient').value=S.orient;$('margin').value=S.margin;$('rowgap').value=S.gapY??2;$('colgap').value=S.gapX??2.3;
   $('pages').innerHTML=L.pages.map((list,p)=>`<svg class="pg" data-p="${p}" width="${L.W*z}" height="${L.H*z}" viewBox="0 0 ${L.W} ${L.H}">`+list.map(c=>{
     const q=place(c),it=c.it,on=picks.has(key(c)),r=8/z;if(q.ppi<299)low.add(`${c.src.name}: only ${Math.round(q.ppi)} PPI at this size.`);
-    return(S.guides?`<rect x="${c.x-.5}" y="${c.y-.5}" width="${it.w+1}" height="${it.h+1}" fill="none" stroke="#888" stroke-width=".15" stroke-dasharray="2 1.5"/>`:'')+`<g data-id="${it.id}" data-n="${c.n}" data-row="${rowOf(c)}"><rect x="${c.x}" y="${c.y}" width="${it.w}" height="${it.h}" fill="#fff"/><svg x="${c.x+q.b}" y="${c.y+q.b}" width="${q.iw}" height="${q.ih}"><image href="${q.im.prev}" x="${(q.iw-q.w)/2}" y="${(q.ih-q.h)/2}" width="${q.w}" height="${q.h}"/></svg>`+
+    return(S.guides?`<rect x="${c.x-.5}" y="${c.y-.5}" width="${it.w+1}" height="${it.h+1}" fill="none" stroke="#888" stroke-width=".15" stroke-dasharray="2 1.5"/>`:'')+`<g data-id="${it.id}" data-n="${c.n}" data-row="${rowOf(c)}"><rect x="${c.x}" y="${c.y}" width="${it.w}" height="${it.h}" fill="#fff"/><svg x="${c.x+q.b}" y="${c.y+q.b}" width="${q.iw}" height="${q.ih}"><image href="${q.im.prev}" transform="translate(${q.iw*(.5+(fxOf(c).ox||0)/100)} ${q.ih*(.5+(fxOf(c).oy||0)/100)}) rotate(${fxOf(c).r||0}) scale(${(fxOf(c).z||1)*(fxOf(c).fh?-1:1)} ${(fxOf(c).z||1)*(fxOf(c).fv?-1:1)})" x="${-q.w/2}" y="${-q.h/2}" width="${q.w}" height="${q.h}"/></svg>`+
+    (capH(c)?`<rect x="${c.x+q.b}" y="${c.y+it.h-q.b-capH(c)}" width="${q.iw}" height="${capH(c)}" fill="#fff"/><text x="${c.x+it.w/2}" y="${c.y+it.h-q.b-capH(c)/2}" font-size="${capH(c)*.6}" fill="#000" text-anchor="middle" dominant-baseline="central">${esc(it.caption)}</text>`:'')+
+    (fxOf(c).lock?`<text x="${c.x+2}" y="${c.y+4}" font-size="3.5">🔒</text>`:'')+
     (q.b?`<rect x="${c.x+q.b/2}" y="${c.y+q.b/2}" width="${it.w-q.b}" height="${it.h-q.b}" fill="none" stroke="${it.color}" stroke-width="${q.b}"/>`:'')+
     (on?`<rect x="${c.x}" y="${c.y}" width="${it.w}" height="${it.h}" fill="none" stroke="#0a6cff" stroke-width="${3/z}"/>`:'')+
     (on&&picks.size===1?`<rect data-size="1" x="${c.x+it.w-12/z}" y="${c.y+it.h-12/z}" width="${12/z}" height="${12/z}" fill="#0a6cff" style="cursor:nwse-resize"><title>Drag to resize (Shift = free)</title></rect>`:'')+
     `<g data-del="1" style="cursor:pointer"><title>Remove this photo</title><circle cx="${c.x+it.w-r*1.2}" cy="${c.y+r*1.2}" r="${r}" fill="#e5484d" stroke="#fff" stroke-width="${1.5/z}"/><text x="${c.x+it.w-r*1.2}" y="${c.y+r*1.2}" fill="#fff" font-size="${r*1.7}" text-anchor="middle" dominant-baseline="central">×</text></g>`+'</g>';
-  }).join('')+[...new Map(list.map(c=>[rowOf(c),c])).values()].map(c=>`<rect class="tab" data-tab="${rowOf(c)}" x="0" y="${c.y}" width="3.5" height="${c.it.h}" rx="1"><title>Select row</title></rect>`).join('')+'</svg>').join('');
+  }).join('')+(grid?Array.from({length:60},(_,n)=>n*10).map(v=>`<path d="M${v} 0V${L.H}M0 ${v}H${L.W}" stroke="#0a6cff" stroke-width=".1" opacity=".5" pointer-events="none"/>`).join(''):'')+[...new Map(list.map(c=>[rowOf(c),c])).values()].map(c=>`<rect class="tab" data-tab="${rowOf(c)}" x="0" y="${c.y}" width="3.5" height="${c.it.h}" rx="1"><title>Select row</title></rect>`).join('')+'</svg>').join('');
   const one=picks.size===1&&L.pages.flat().find(c=>picks.has(key(c)));
   $('px').value=one?+one.x.toFixed(1):'';$('py').value=one?+one.y.toFixed(1):'';$('px').disabled=$('py').disabled=!one;$('guides').checked=!!S.guides;
+  const ff=L.pages.flat().find(c=>picks.has(key(c))),v=ff?fxOf(ff):{};
+  document.querySelectorAll('[data-f]').forEach(e=>e.value=v[e.dataset.f]??(e.dataset.f==='z'?1:0));
   $('warn').innerHTML=[...L.warn,...low].map(t=>`<p>${esc(t)}</p>`).join('');
   $('list').innerHTML=S.items.map(i=>`<div class="it ${i.id===sel?'on':''}" data-id="${i.id}" tabindex="0"><img src="${images[i.img].prev}" alt=""><span>${esc(i.name)}<br><small>${i.copies} copies</small></span><button data-x="${i.id}" aria-label="Remove ${esc(i.name)}">×</button></div>`).join('');
   props();
@@ -174,7 +190,7 @@ function props(){
     num('w','Width',r(i.w))+num('h','Height',r(i.h))+(S.items[0]!==i?`<label>Same row as photo above<input data-k="join" type="checkbox" style="width:auto" ${i.join?'checked':''}></label>`:'')+
     `<label>Rows<select data-k="mode"><option value="single">Single row</option><option value="multi" ${i.copies>i.perRow?'selected':''}>Multiple rows</option></select></label>`+
     num('perRow','Photos per row',i.perRow,1,1)+(i.copies>i.perRow?num('rows','Number of rows',Math.ceil(i.copies/i.perRow),1,1)+num('copies','Total photos',i.copies,1,1,500):'')+
-    num('gapX','Side gap',r(i.gapX))+num('border','Border (px)',i.border,0,1,10)+
+    num('gapX','Side gap',r(i.gapX))+`<label>Name / date text<input data-k="caption" value="${esc(i.caption||'')}"></label>`+num('border','Border (px)',i.border,0,1,10)+
     `<label>Border color<input data-k="color" type="color" value="${i.color}"></label><label>HEX<input data-k="color" value="${i.color}"></label>`+
     ['turn:Swap width/height','max:Max per row','up:Move up','down:Move down','dup:Duplicate','rep:Replace photo','del:Remove'].map(s=>{const[a,t]=s.split(':');return`<button data-a="${a}">${t}</button> `}).join('');
 }
@@ -182,6 +198,7 @@ function props(){
 $('props').onchange=e=>{
   const i=S.items.find(x=>x.id===sel),k=e.target.dataset.k;let v=e.target.value;
   if(k==='name')i.name=v;
+  else if(k==='caption')i.caption=v.slice(0,60);
   else if(k==='join'){i.join=e.target.checked;S.items.forEach(o=>delete o.moved)}
   else if(k==='fit')i.fit=v;
   else if(k==='mode')i.copies=v==='single'?Math.min(i.copies,i.perRow):Math.min(500,i.perRow*2);
@@ -237,11 +254,12 @@ function addCopies(ids){
 }
 function deletePicked(){
   const by={};picked().forEach(c=>(by[c.it.id]??=[]).push(c.n));
+  if(picked().some(c=>fxOf(c).lock))return toast('Unlock the photo first');
   if(!Object.keys(by).length)return toast('Select photos on the page first');
   for(const[id,ns]of Object.entries(by)){
     const i=S.items.find(x=>x.id===id);
     for(const n of ns.sort((a,b)=>b-a)){
-      for(const k of['moved','alt'])i[k]=Object.fromEntries(Object.entries(i[k]||{}).filter(([m])=>+m!==n).map(([m,v])=>[+m>n?m-1:m,v]));
+      for(const k of['moved','alt','fx'])i[k]=Object.fromEntries(Object.entries(i[k]||{}).filter(([m])=>+m!==n).map(([m,v])=>[+m>n?m-1:m,v]));
       i.copies--;
     }
     if(i.copies<1)remove(id);
@@ -271,15 +289,95 @@ async function rotate(){
   i.img=await addImage(await new Promise(r=>cv.toBlob(r,'image/png')));commit();
 }
 // move the selected photos together, refusing overlaps
-function shift(dx,dy,page){
+function shift(dx,dy,page,spread=0,quiet){
   const all=cells(),group=all.filter(c=>picks.has(key(c)));if(!group.length)return render();
   const[W,H]=size(),m=S.margin;
-  const next=group.map(c=>({c,p:page??c.p,x:c.x+dx,y:c.y+dy}));
+  group.sort((a,b)=>a.p-b.p||a.y-b.y||a.x-b.x);
+  if(group.some(c=>fxOf(c).lock)){if(!quiet){toast('Unlock the photo first');render()}return false}
+  const next=group.map((c,n)=>({c,p:page??c.p,x:c.x+dx+spread*group.filter((o,j)=>j<n&&o.p===c.p&&Math.abs(o.y-c.y)<1).length,y:c.y+dy}));
   const bad=next.some(a=>a.x<m-.05||a.y<m-.05||a.x+a.c.it.w>W-m+.05||a.y+a.c.it.h>H-m+.05||all.some(o=>!picks.has(key(o))&&o.p===a.p&&a.x<o.x+o.it.w-.05&&a.x+a.c.it.w>o.x+.05&&a.y<o.y+o.it.h-.05&&a.y+a.c.it.h>o.y+.05));
-  if(bad){toast('No free space there');return render()}
-  next.forEach(a=>(a.c.it.moved??={})[a.c.n]={p:a.p,x:a.x,y:a.y});commit();
+  if(bad){if(!quiet){toast('No free space there');render()}return false}
+  next.forEach(a=>(a.c.it.moved??={})[a.c.n]={p:a.p,x:a.x,y:a.y});commit();return true;
+}
+function nudge(dx,dy,spread=0){
+  for(let k=10;k>0;k--)if(shift(dx*k/10,dy*k/10,undefined,spread*k/10,true))return showGap();
+  toast('No more room that way');
+}
+function showGap(){
+  const all=cells(),c=all.find(o=>picks.has(key(o)));if(!c)return;
+  const left=all.filter(o=>o.p===c.p&&Math.abs(o.y-c.y)<1&&o.x<c.x).sort((a,b)=>b.x-a.x)[0];
+  if(left)toast(`Gap on the left: ${Math.max(0,c.x-left.x-left.it.w).toFixed(1)} mm`);
+}
+function step(back){
+  const all=cells().sort((a,b)=>a.p-b.p||a.y-b.y||a.x-b.x);
+  const on=all.map((c,n)=>picks.has(key(c))?n:-1).filter(n=>n>=0);
+  select([all[((back?on[0]-1:on.at(-1)+1)+all.length)%all.length]]);
+}
+let grid=false,space=false;
+const setFx=fn=>{const l=picked();if(!l.length)return toast('Select a photo first');l.forEach(c=>fn((c.it.fx??={})[c.n]??={},c));commit()};
+function align(a){
+  const g=picked().sort((a,b)=>a.x-b.x);if(g.length<2||g.some(c=>c.p!==g[0].p||fxOf(c).lock))return toast('Select 2 or more unlocked photos on one page');
+  const x0=Math.min(...g.map(c=>c.x)),x1=Math.max(...g.map(c=>c.x+c.it.w)),y0=Math.min(...g.map(c=>c.y)),y1=Math.max(...g.map(c=>c.y+c.it.h));
+  const gap=(x1-x0-g.reduce((t,c)=>t+c.it.w,0))/(g.length-1);let x=x0;
+  const next=g.map(c=>{const n={c,p:c.p,x:c.x,y:c.y};
+    if(a==='alL')n.x=x0;if(a==='alC')n.x=(x0+x1-c.it.w)/2;if(a==='alR')n.x=x1-c.it.w;
+    if(a==='alT')n.y=y0;if(a==='alM')n.y=(y0+y1-c.it.h)/2;if(a==='alB')n.y=y1-c.it.h;
+    if(a==='dist'){n.x=x;x+=c.it.w+gap}return n});
+  const hit=(a,b)=>a.x<b.x+b.c.it.w-.05&&a.x+a.c.it.w>b.x+.05&&a.y<b.y+b.c.it.h-.05&&a.y+a.c.it.h>b.y+.05;
+  const rest=cells().filter(c=>c.p===g[0].p&&!picks.has(key(c))).map(c=>({c,x:c.x,y:c.y}));
+  if(next.some((n,i)=>[...rest,...next.slice(i+1)].some(o=>hit(n,o))))return toast('That would overlap photos');
+  next.forEach(n=>(n.c.it.moved??={})[n.c.n]={p:n.p,x:n.x,y:n.y});commit();
+}
+function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click()}
+async function exportImages(type){
+  const L=layout(),k=300/25.4;
+  for(const[p,list]of L.pages.entries()){
+    const cv=document.createElement('canvas');cv.width=Math.round(L.W*k);cv.height=Math.round(L.H*k);const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,cv.width,cv.height);
+    for(const c of list){const q=place(c),it=c.it;
+      if(S.guides){g.setLineDash([2*k,1.5*k]);g.strokeStyle='#888';g.lineWidth=.15*k;g.strokeRect((c.x-.5)*k,(c.y-.5)*k,(it.w+1)*k,(it.h+1)*k);g.setLineDash([])}
+      await paint(g,c,q,k);
+      if(q.b){g.strokeStyle=it.color;g.lineWidth=q.b*k;g.strokeRect((c.x+q.b/2)*k,(c.y+q.b/2)*k,(it.w-q.b)*k,(it.h-q.b)*k)}
+    }
+    download(await new Promise(r=>cv.toBlob(r,'image/'+type,.98)),`photo-sheet-${p+1}.${type==='jpeg'?'jpg':'png'}`);
+  }
+}
+async function saveProject(){
+  const data={};for(const[id,v]of Object.entries(images))data[id]=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(v.blob)});
+  download(new Blob([JSON.stringify({s:S,data})]),'photo-project.json');
+}
+async function load(state,blobs){
+  for(const[k,blob]of Object.entries(blobs)){const id=await addImage(blob);images[k]=images[id];delete images[id]}
+  S=state;
+}
+// fill one row from the selected photo, with the same space on the right as on the left
+function pasteRow(){
+  const start=picked()[0];if(!start)return toast('Click a photo on the page first');
+  const i=start.it,W=size()[0],g=i.gapX,{x,y,p}=start;
+  const count=Math.max(1,Math.floor((W-2*x+g+.05)/(i.w+g)));
+  const taken=cells().filter(c=>c.p===p&&(c.it!==i||fxOf(c).lock));
+  const free=cells().filter(c=>c.it===i&&c.n!==start.n&&!fxOf(c).lock).map(c=>c.n);
+  const slots=Array.from({length:count},(_,k)=>x+k*(i.w+g)).filter(sx=>sx===x||!taken.some(o=>sx<o.x+o.it.w-.05&&sx+i.w>o.x+.05&&y<o.y+o.it.h-.05&&y+i.h>o.y+.05));
+  i.moved??={};picks.clear();
+  slots.forEach((sx,k)=>{
+    let n=k?free.shift():start.n;
+    if(n===undefined){if(i.copies>=500)return;n=i.copies++;if(i.alt?.[start.n])(i.alt??={})[n]=i.alt[start.n];if(i.fx?.[start.n])(i.fx??={})[n]={...i.fx[start.n],lock:false}}
+    i.moved[n]={p,x:sx,y};picks.add(i.id+':'+n);
+  });
+  commit();toast(`${slots.length} photos in this row`);
 }
 function act(a){
+  if(a==='row')return pasteRow();
+  if(a.startsWith('al')||a==='dist')return align(a);
+  if(a==='flipH')return setFx(f=>f.fh=!f.fh);
+  if(a==='flipV')return setFx(f=>f.fv=!f.fv);
+  if(a==='lock')return setFx((f,c)=>{f.lock=!f.lock;if(f.lock)(c.it.moved??={})[c.n]={p:c.p,x:c.x,y:c.y}});
+  if(a==='fxreset')return setFx(f=>{for(const k of['z','ox','oy','r','fh','fv'])delete f[k]});
+  if(a==='cut'){copySel();return deletePicked()}
+  if(a==='save')return saveProject();
+  if(a==='open')return $('proj').click();
+  if(a==='png'||a==='jpg')return exportImages(a==='png'?'png':'jpeg');
+  if(a==='tight')return nudge(0,0,-.5);
+  if(a==='wide')return nudge(0,0,.5);
   if(a==='paste')return clip.length?addCopies(clip):toast('Copy a photo first, or press Ctrl+V');
   if(a==='reset'){S.items.forEach(i=>{delete i.moved;i.alt=Object.fromEntries(Object.entries(i.alt||{}).filter(([,v])=>v.startsWith('img:')))});return commit()}
   if(a==='delc')return deletePicked();
@@ -312,6 +410,11 @@ $('rdinput').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!
 $('rdno').onclick=()=>$('rd').close();
 $('rdok').onclick=()=>{picked().forEach(c=>(c.it.alt??={})[c.n]='img:'+chosen+'|'+c.it.id);$('rd').close();commit()};
 $('bar').onclick=e=>{const a=e.target.dataset.a;if(a)act(a)};
+document.querySelectorAll('[data-f]').forEach(e=>e.onchange=()=>{const k=e.dataset.f,v=+e.value||0;setFx(f=>f[k]=k==='z'?clamp(v||1,.2,5):clamp(v,-360,360))});
+$('grid').onchange=e=>{grid=e.target.checked;render()};
+$('proj').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const d=JSON.parse(await f.text()),blobs={};for(const[k,u]of Object.entries(d.data))blobs[k]=await(await fetch(u)).blob();await load(d.s,blobs);picks.clear();sel=null;commit()}catch(x){toast('Not a valid project file')}};
+$('pages').onwheel=e=>{if(!e.ctrlKey)return;e.preventDefault();$('zoom').value=+$('zoom').value-Math.sign(e.deltaY)*.25;render()};
+addEventListener('keyup',e=>{if(e.code==='Space')space=false});
 $('guides').onchange=e=>{S.guides=e.target.checked;commit()};
 $('px').onchange=$('py').onchange=()=>{const c=picked()[0];if(c)shift(+$('px').value-c.x,+$('py').value-c.y)};
 $('list').onclick=e=>{
@@ -330,6 +433,7 @@ let tap={t:0};
 $('pages').onpointerdown=e=>{
   const svg=e.target.closest('svg.pg');if(!svg||e.button)return;
   e.preventDefault();document.activeElement.blur();
+  if(space){const box=$('pages'),x=e.clientX,y=e.clientY,l=box.scrollLeft,t=box.scrollTop;return track(v=>{box.scrollLeft=l+x-v.clientX;box.scrollTop=t+y-v.clientY},()=>{})}
   const p=+svg.dataset.p,p0=at(svg,e),add=e.shiftKey||e.ctrlKey||e.metaKey,onPage=cells().filter(c=>c.p===p);
   if(e.target.dataset.tab)return select(onPage.filter(c=>rowOf(c)===e.target.dataset.tab),add);
   const g=e.target.closest('g[data-n]');
@@ -356,13 +460,16 @@ $('pages').onpointerdown=e=>{
       if(!dragged){picks=new Set([k]);return render()}
       const to=document.elementsFromPoint(ev.clientX,ev.clientY).find(x=>x.matches('svg.pg'));if(!to)return render();
       const q=at(to,ev),tp=+to.dataset.p;
+      if(ev.altKey){spot={p:tp,x:q.x,y:q.y};addCopies([c.src.id]);spot=null;return}
       if(picks.size>1)return shift(q.x-p0.x,q.y-p0.y,tp);
       const all=cells(),b=all.find(o=>o.p===tp&&key(o)!==k&&q.x>=o.x&&q.x<=o.x+o.it.w&&q.y>=o.y&&q.y<=o.y+o.it.h);
       if(b){
         if(b.src===c.src){toast('Both frames hold the same photo');return render()}
         const a=all.find(o=>key(o)===k);(a.it.alt??={})[a.n]=b.src.id;(b.it.alt??={})[b.n]=a.src.id;toast('Photos swapped');return commit();
       }
-      const a=all.find(o=>key(o)===k),f=freeSlot(all.filter(o=>o!==a),a.it,tp,a.x+q.x-p0.x,a.y+q.y-p0.y,25);
+      const a=all.find(o=>key(o)===k);
+      if(shift(q.x-p0.x,Math.abs(q.y-p0.y)<3?0:q.y-p0.y,tp,0,true))return showGap();
+      const f=freeSlot(all.filter(o=>o!==a),a.it,tp,a.x+q.x-p0.x,a.y+q.y-p0.y,25);
       if(!f){toast('No free space there');return render()}
       (a.it.moved??={})[a.n]=f;commit();
     });
@@ -378,15 +485,37 @@ $('new').onclick=()=>{if(confirm('Clear all photos from this project?')){S.items
 $('orient').onchange=e=>{S.orient=e.target.value;commit()};
 $('margin').onchange=e=>{S.margin=Math.min(30,Math.max(0,+e.target.value||0));commit()};
 let frame;$('zoom').oninput=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(render)};
+// same side gap for every photo, never wider than the row can hold
+function spacing(gap){
+  const room=size()[0]-2*S.margin;let g=Math.max(0,gap);
+  for(const i of S.items)if(i.perRow>1)g=Math.min(g,Math.max(0,Math.floor((room-i.perRow*i.w)/(i.perRow-1)*10)/10));
+  if(g<gap)toast(`Largest gap that fits is ${g.toFixed(1)} mm`);
+  S.gapX=g;
+  for(const i of S.items){i.gapX=g;for(const n in i.moved||{})if(!i.fx?.[n]?.lock)delete i.moved[n]}
+  commit();
+}
+$('colgap').onchange=e=>spacing(+e.target.value||0);
+$('allpass').onclick=()=>{
+  if(!S.items.length)return toast('Upload photos first');
+  for(const i of S.items){const one=i.copies<=i.perRow,[w,h]=PRESET.passport;Object.assign(i,{preset:'passport',unit:'in',w,h,fit:'fill',perRow:Math.max(1,Math.min(5,Math.floor((size()[0]-2*S.margin)/w)))});if(one&&i.copies===1)i.copies=i.perRow}
+  spacing(2.3);
+};
 $('rowgap').onchange=e=>{S.gapY=Math.min(100,Math.max(0,+e.target.value||0));S.items.forEach(i=>delete i.moved);commit()};
 $('fit').onclick=()=>{const p=$('pages'),L=layout();$('zoom').value=Math.min((p.clientWidth-32)/L.W,(p.clientHeight-32)/L.H);render()};
 document.onkeydown=e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();$('export').click();return}
   if($('rd').open||/INPUT|SELECT/.test(e.target.tagName))return;
-  const k=e.key.toLowerCase(),c=e.ctrlKey||e.metaKey,d=e.shiftKey?5:1;
+  const k=e.key.toLowerCase(),c=e.ctrlKey||e.metaKey,d=e.shiftKey?5:.5;
+  if(e.code==='Space'){e.preventDefault();space=true;return}
+  if(c&&k==='0'){e.preventDefault();$('fit').click();return}
+  if(c&&e.shiftKey&&k==='v'){e.preventDefault();act('row');return}
+  if(c&&k==='x'){e.preventDefault();act('cut');return}
   const arrow={arrowleft:[-d,0],arrowright:[d,0],arrowup:[0,-d],arrowdown:[0,d]}[k];
   const a=c?{c:'copy',d:'dupc'}[k]:(k==='delete'||k==='backspace')?(picks.size?'delc':null):null;
-  if(arrow&&picks.size){e.preventDefault();shift(...arrow)}
+  if(arrow&&picks.size){e.preventDefault();nudge(...arrow)}
+  else if(k==='tab'&&picks.size){e.preventDefault();step(e.shiftKey)}
+  else if(k==='escape'){picks.clear();render()}
+  else if((k==='['||k===']')&&picks.size){e.preventDefault();act(k==='['?'tight':'wide')}
   else if(c&&k==='a'){e.preventDefault();select(cells())}
   else if(c&&(k==='z'||k==='y')){e.preventDefault();picks.clear();k==='z'?travel(past,future):travel(future,past)}
   else if(a){e.preventDefault();act(a)}
@@ -424,9 +553,13 @@ $('export').onclick=async()=>{
       for(const c of cells){
         if(S.guides)page.drawRectangle({x:pt(c.x-.5),y:pt(L.H-c.y-c.it.h-.5),width:pt(c.it.w+1),height:pt(c.it.h+1),borderWidth:pt(.15),borderColor:rgb(.53,.53,.53),borderDashArray:[pt(2),pt(1.5)]});
         const q=place(c),it=c.it;
-        cache[c.src.img]??=await embed(doc,q.im.blob);
+        const f=fxOf(c);let pic;
+        if(c.it.caption||f.fh||f.fv||f.r||f.ox||f.oy||(f.z&&f.z!==1)){
+          const k=600/25.4,cv=document.createElement('canvas');cv.width=Math.round(q.iw*k);cv.height=Math.round(q.ih*k);const g=cv.getContext('2d');g.translate(-(c.x+q.b)*k,-(c.y+q.b)*k);await paint(g,c,q,k);
+          pic=await doc.embedPng(await(await new Promise(r=>cv.toBlob(r,'image/png'))).arrayBuffer());
+        }else pic=cache[c.src.img]??=await embed(doc,q.im.blob);
         page.pushOperators(pushGraphicsState(),rectangle(pt(c.x+q.b),pt(L.H-c.y-it.h+q.b),pt(q.iw),pt(q.ih)),cut(),endPath());
-        page.drawImage(cache[c.src.img],{x:pt(q.x),y:pt(L.H-q.y-q.h),width:pt(q.w),height:pt(q.h)});
+        page.drawImage(pic,pic&&(c.it.caption||f.fh||f.fv||f.r||f.ox||f.oy||(f.z&&f.z!==1))?{x:pt(c.x+q.b),y:pt(L.H-c.y-it.h+q.b),width:pt(q.iw),height:pt(q.ih)}:{x:pt(q.x),y:pt(L.H-q.y-q.h),width:pt(q.w),height:pt(q.h)});
         page.pushOperators(popGraphicsState());
         if(q.b){
           const n=parseInt(it.color.slice(1),16);
